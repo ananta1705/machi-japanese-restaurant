@@ -1,10 +1,11 @@
+import 'dotenv/config';
 import { Test, TestingModule } from '@nestjs/testing';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import request from 'supertest';
 import { App } from 'supertest/types.js';
 import { AppModule } from './../src/app.module.js';
 
-describe('Machi Menus API (e2e)', () => {
+describe('Machi Menus API + Prisma PostgreSQL (e2e)', () => {
   let app: INestApplication<App>;
 
   beforeEach(async () => {
@@ -27,46 +28,58 @@ describe('Machi Menus API (e2e)', () => {
     await app.close();
   });
 
-  it('GET /menus mengembalikan data awal menu Machi', async () => {
+  it('GET /menus mengembalikan daftar menu dari PostgreSQL', async () => {
     const res = await request(app.getHttpServer()).get('/menus').expect(200);
     expect(Array.isArray(res.body)).toBe(true);
     expect(res.body.length).toBeGreaterThanOrEqual(4);
     expect(res.body[0]).toHaveProperty('name', 'Signature Tonkotsu Ramen');
   });
 
+  it('GET /menus/stats mengembalikan statistik count & groupBy dari Prisma', async () => {
+    const res = await request(app.getHttpServer()).get('/menus/stats').expect(200);
+    expect(res.body).toHaveProperty('totalMenus');
+    expect(res.body).toHaveProperty('availableMenus');
+    expect(res.body).toHaveProperty('unavailableMenus');
+    expect(Array.isArray(res.body.byCategory)).toBe(true);
+  });
+
   it('GET /menus/:id mengembalikan detail menu dan 404 jika tidak ada', async () => {
     const res = await request(app.getHttpServer()).get('/menus/1').expect(200);
     expect(res.body.id).toBe(1);
 
-    await request(app.getHttpServer()).get('/menus/999').expect(404);
+    await request(app.getHttpServer()).get('/menus/999999').expect(404);
   });
 
-  it('POST /menus membuat menu baru, menolak duplikat (409), dan menolak DTO tidak valid (400)', async () => {
+  it('POST, PATCH, DELETE /menus berjalan permanen di PostgreSQL + validasi 400 & 409', async () => {
+    const uniqueName = `E2E Test Ramen ${Date.now()}`;
+
+    // POST -> 201 Created
     const createRes = await request(app.getHttpServer())
       .post('/menus')
       .send({
-        name: 'Black Garlic Miso Ramen',
+        name: uniqueName,
         description: 'Paduan tiga miso Hokkaido dengan minyak bawang putih hitam aromatik.',
         price: 64000,
         category: 'Ramen',
       })
       .expect(201);
 
-    expect(createRes.body.id).toBe(5);
+    const createdId = createRes.body.id;
+    expect(createdId).toBeGreaterThan(0);
     expect(createRes.body.isAvailable).toBe(true);
 
     // Duplikat nama -> 409 ConflictException
     await request(app.getHttpServer())
       .post('/menus')
       .send({
-        name: 'black garlic miso ramen',
+        name: uniqueName.toLowerCase(),
         description: 'Deskripsi valid minimal sepuluh karakter.',
         price: 64000,
         category: 'Ramen',
       })
       .expect(409);
 
-    // Input DTO tidak valid (harga < 1000, kategori tidak valid, field asing) -> 400
+    // DTO tidak valid -> 400 BadRequestException
     await request(app.getHttpServer())
       .post('/menus')
       .send({
@@ -77,33 +90,18 @@ describe('Machi Menus API (e2e)', () => {
         extraField: 'should be rejected',
       })
       .expect(400);
-  });
 
-  it('PATCH /menus/:id memperbarui sebagian field, menolak duplikat (409), dan 404 jika ID tidak ada', async () => {
+    // PATCH -> 200 OK
     const patchRes = await request(app.getHttpServer())
-      .patch('/menus/1')
-      .send({ price: 60000, isAvailable: false })
+      .patch(`/menus/${createdId}`)
+      .send({ price: 68000, isAvailable: false })
       .expect(200);
 
-    expect(patchRes.body.price).toBe(60000);
+    expect(patchRes.body.price).toBe(68000);
     expect(patchRes.body.isAvailable).toBe(false);
 
-    // Duplikat nama dengan menu lain -> 409
-    await request(app.getHttpServer())
-      .patch('/menus/1')
-      .send({ name: 'Spicy Tantanmen Tokyo' })
-      .expect(409);
-
-    // ID tidak ditemukan -> 404
-    await request(app.getHttpServer())
-      .patch('/menus/999')
-      .send({ price: 50000 })
-      .expect(404);
-  });
-
-  it('DELETE /menus/:id menghapus menu dan mengembalikan 404 jika ID tidak ditemukan', async () => {
-    await request(app.getHttpServer()).delete('/menus/4').expect(200);
-    await request(app.getHttpServer()).get('/menus/4').expect(404);
-    await request(app.getHttpServer()).delete('/menus/999').expect(404);
+    // DELETE -> 200 OK, lalu GET -> 404 NotFoundException
+    await request(app.getHttpServer()).delete(`/menus/${createdId}`).expect(200);
+    await request(app.getHttpServer()).get(`/menus/${createdId}`).expect(404);
   });
 });

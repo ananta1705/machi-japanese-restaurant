@@ -57,3 +57,7 @@ Content-Type: application/json
   "price": 500,
   "category": "Unknown"
 }
+
+### I. GET Statistik Menu (Query Lanjutan Prisma count & groupBy)
+GET http://localhost:3000/menus/stats
+Accept: application/json

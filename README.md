@@ -21,13 +21,18 @@ machi-japanese-restaurant/
 │   ├── assets/                # Gambar & ikon
 │   └── package.json           # Script build Tailwind CSS v4
 │
-└── backend/                   # REST API NestJS + TypeScript (MVC)
+└── backend/                   # REST API NestJS + TypeScript + PostgreSQL + Prisma ORM
+    ├── prisma/
+    │   ├── schema.prisma      # Model Menu (PostgreSQL)
+    │   ├── migrations/        # Riwayat migrasi Prisma
+    │   └── seed.mjs           # Seed 4 data awal menu Machi
     ├── src/
-    │   ├── menus/             # Resource CRUD /menus (array in-memory)
+    │   ├── prisma/            # PrismaService & PrismaModule (Global Provider)
+    │   ├── menus/             # Resource CRUD /menus + /menus/stats (Prisma Client)
     │   ├── orders/            # Resource /orders (tersimpan ke data/orders.json)
     │   ├── app.module.ts
     │   └── main.ts            # Global ValidationPipe + CORS localhost
-    ├── data/orders.json       # Penyimpanan permanen pesanan pelanggan
+    ├── .env.example           # Template konfigurasi DATABASE_URL PostgreSQL
     ├── test/app.e2e-spec.ts   # Pengujian E2E Vitest + Supertest
     ├── menus.http             # File pengujian REST Client VS Code
     └── package.json           # Script NestJS
@@ -184,3 +189,10 @@ npm --prefix backend run test:e2e
 - **`404 The requested path could not be found` di `localhost:5500`**: `npx serve frontend -l 5500` dijalankan dari dalam folder `backend/`. Hentikan (`Ctrl + C`), ketik `cd D:\machi-japanese-restaurant`, lalu jalankan ulang.
 - **`Gagal terhubung ke backend`**: Pastikan server backend (`npm --prefix backend run start:dev`) sedang aktif di port `3000` dan halaman frontend dibuka lewat `http://localhost:...` atau `http://127.0.0.1:...` (bukan `file://`).
 - **Port `3000` atau `5500` sudah dipakai (`EADDRINUSE`)**: Tutup terminal lama yang masih menjalankan server tersebut dengan `Ctrl + C`.
+
+---
+
+## 7. Dokumentasi Pengujian & Screenshot (BAB 10)
+
+Seluruh hasil pengujian PostgreSQL + Prisma ORM, CRUD + IMG, query lanjutan `/menus/stats`, serta galeri screenshot desktop & mobile terdokumentasi pada:
+- [docs/BAB10_TESTING_DAN_SCREENSHOT.md](./docs/BAB10_TESTING_DAN_SCREENSHOT.md) (folder gambar: `docs/screenshots/`).
