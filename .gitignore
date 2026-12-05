@@ -4,6 +4,18 @@ backend/dist/
 backend/data/
 *.tsbuildinfo
 
+# Environment Secrets & Sensitive Files
+.env
+.env.*
+*.env
+backend/.env
+backend/.env.*
+!.env.example
+!backend/.env.example
+*.pem
+*.key
+*.log
+
 # AI Agent, Skills & Prompt Rules
 .gemini/
 .agent/
@@ -15,7 +27,6 @@ CLAUDE.md
 
 # Local Docs, Reports & Praktikum Files
 doc/
-docs/
 frontend/doc/
 AUDIT_SISTEM.md
 
