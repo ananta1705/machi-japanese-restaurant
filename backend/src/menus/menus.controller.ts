@@ -26,6 +26,11 @@ export class MenusController {
     return this.menusService.findAll();
   }
 
+  @Get('stats')
+  getStats() {
+    return this.menusService.getStats();
+  }
+
   @Get(':id')
   findOne(@Param('id', ParseIntPipe) id: number) {
     return this.menusService.findOne(id);

@@ -43,6 +43,10 @@ export class CreateMenuDto {
   category: string;
 
   @IsOptional()
+  @IsString({ message: 'URL gambar harus berupa teks.' })
+  imageUrl?: string;
+
+  @IsOptional()
   @IsBoolean({ message: 'Status ketersediaan harus berupa boolean.' })
   isAvailable?: boolean;
 }

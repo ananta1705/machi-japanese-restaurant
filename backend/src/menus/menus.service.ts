@@ -3,132 +3,158 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { PrismaService } from '../prisma/prisma.service.js';
 import { CreateMenuDto } from './dto/create-menu.dto.js';
 import { UpdateMenuDto } from './dto/update-menu.dto.js';
 import { Menu } from './entities/menu.entity.js';
 
 @Injectable()
 export class MenusService {
-  private menus: Menu[] = [
-    {
-      id: 1,
-      name: 'Signature Tonkotsu Ramen',
-      description:
-        'Kaldu kolagen rebusan 18 jam dengan chashu bakar lembut, telur ajitama, dan mi segar buatan fajar.',
-      price: 58000,
-      category: 'Ramen',
-      isAvailable: true,
-      createdAt: new Date('2026-11-01T10:00:00.000Z'),
-    },
-    {
-      id: 2,
-      name: 'Spicy Tantanmen Tokyo',
-      description:
-        'Kuah wijen pekat gurih berpadu chili oil aromatik buatan rumah dan daging cincang pedas.',
-      price: 62000,
-      category: 'Ramen',
-      isAvailable: true,
-      createdAt: new Date('2026-11-01T10:05:00.000Z'),
-    },
-    {
-      id: 3,
-      name: 'Uji Ceremonial Matcha Latte',
-      description:
-        'Ceremonial grade matcha asal Uji, Kyoto dikocok chasen bambu dengan susu segar.',
-      price: 38000,
-      category: 'Matcha',
-      isAvailable: true,
-      createdAt: new Date('2026-11-01T10:10:00.000Z'),
-    },
-    {
-      id: 4,
-      name: 'Crispy Pan-Fried Gyoza',
-      description:
-        'Pangsit isi ayam cincang dan kucai yang dipanggang garing dengan saus cuka hitam.',
-      price: 34000,
-      category: 'Sampingan',
-      isAvailable: true,
-      createdAt: new Date('2026-11-01T10:15:00.000Z'),
-    },
-  ];
+  constructor(private readonly prisma: PrismaService) {}
 
-  private nextId = 5;
+  private async ensureUniqueName(
+    name: string,
+    excludeId?: number,
+  ): Promise<void> {
+    const existing = await this.prisma.menu.findFirst({
+      where: {
+        name: {
+          equals: name.trim(),
+          mode: 'insensitive',
+        },
+        ...(excludeId !== undefined ? { id: { not: excludeId } } : {}),
+      },
+    });
 
-  private ensureUniqueName(name: string, excludeId?: number): void {
-    const normalized = name.trim().toLowerCase();
-    const duplicate = this.menus.find(
-      (menu) =>
-        menu.name.trim().toLowerCase() === normalized && menu.id !== excludeId,
-    );
-    if (duplicate) {
+    if (existing) {
       throw new ConflictException(
         `Menu dengan nama "${name.trim()}" sudah terdaftar.`,
       );
     }
   }
 
-  create(createMenuDto: CreateMenuDto): Menu {
-    this.ensureUniqueName(createMenuDto.name);
+  async create(createMenuDto: CreateMenuDto): Promise<Menu> {
+    await this.ensureUniqueName(createMenuDto.name);
 
-    const newMenu: Menu = {
-      id: this.nextId++,
-      name: createMenuDto.name.trim(),
-      description: createMenuDto.description.trim(),
-      price: createMenuDto.price,
-      category: createMenuDto.category,
-      isAvailable: createMenuDto.isAvailable ?? true,
-      createdAt: new Date(),
+    try {
+      return await this.prisma.menu.create({
+        data: {
+          name: createMenuDto.name.trim(),
+          description: createMenuDto.description.trim(),
+          price: createMenuDto.price,
+          category: createMenuDto.category,
+          imageUrl: createMenuDto.imageUrl?.trim() || null,
+          isAvailable: createMenuDto.isAvailable ?? true,
+        },
+      });
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      ) {
+        throw new ConflictException(
+          `Menu dengan nama "${createMenuDto.name.trim()}" sudah terdaftar.`,
+        );
+      }
+      throw error;
+    }
+  }
+
+  async findAll(): Promise<Menu[]> {
+    return this.prisma.menu.findMany({
+      orderBy: { id: 'asc' },
+    });
+  }
+
+  async findByCategory(category?: string, availableOnly?: boolean): Promise<Menu[]> {
+    return this.prisma.menu.findMany({
+      where: {
+        ...(category ? { category: { equals: category, mode: 'insensitive' } } : {}),
+        ...(availableOnly ? { isAvailable: true } : {}),
+      },
+      orderBy: { id: 'asc' },
+    });
+  }
+
+  async getStats() {
+    const [totalMenus, availableMenus, unavailableMenus, byCategory] =
+      await Promise.all([
+        this.prisma.menu.count(),
+        this.prisma.menu.count({ where: { isAvailable: true } }),
+        this.prisma.menu.count({ where: { isAvailable: false } }),
+        this.prisma.menu.groupBy({
+          by: ['category'],
+          _count: { id: true },
+          _avg: { price: true },
+          orderBy: { category: 'asc' },
+        }),
+      ]);
+
+    return {
+      totalMenus,
+      availableMenus,
+      unavailableMenus,
+      byCategory: byCategory.map((row) => ({
+        category: row.category,
+        count: row._count.id,
+        averagePrice: Math.round(row._avg.price ?? 0),
+      })),
     };
-
-    this.menus.push(newMenu);
-    return newMenu;
   }
 
-  findAll(): Menu[] {
-    return this.menus;
-  }
-
-  findOne(id: number): Menu {
-    const menu = this.menus.find((item) => item.id === id);
+  async findOne(id: number): Promise<Menu> {
+    const menu = await this.prisma.menu.findUnique({
+      where: { id },
+    });
     if (!menu) {
       throw new NotFoundException(`Menu dengan ID ${id} tidak ditemukan.`);
     }
     return menu;
   }
 
-  update(id: number, updateMenuDto: UpdateMenuDto): Menu {
-    const existing = this.findOne(id);
+  async update(id: number, updateMenuDto: UpdateMenuDto): Promise<Menu> {
+    await this.findOne(id);
 
     if (updateMenuDto.name !== undefined) {
-      this.ensureUniqueName(updateMenuDto.name, id);
-      existing.name = updateMenuDto.name.trim();
-    }
-    if (updateMenuDto.description !== undefined) {
-      existing.description = updateMenuDto.description.trim();
-    }
-    if (updateMenuDto.price !== undefined) {
-      existing.price = updateMenuDto.price;
-    }
-    if (updateMenuDto.category !== undefined) {
-      existing.category = updateMenuDto.category;
-    }
-    if (updateMenuDto.isAvailable !== undefined) {
-      existing.isAvailable = updateMenuDto.isAvailable;
+      await this.ensureUniqueName(updateMenuDto.name, id);
     }
 
-    return existing;
+    return this.prisma.menu.update({
+      where: { id },
+      data: {
+        ...(updateMenuDto.name !== undefined
+          ? { name: updateMenuDto.name.trim() }
+          : {}),
+        ...(updateMenuDto.description !== undefined
+          ? { description: updateMenuDto.description.trim() }
+          : {}),
+        ...(updateMenuDto.price !== undefined
+          ? { price: updateMenuDto.price }
+          : {}),
+        ...(updateMenuDto.category !== undefined
+          ? { category: updateMenuDto.category }
+          : {}),
+        ...(updateMenuDto.imageUrl !== undefined
+          ? { imageUrl: updateMenuDto.imageUrl.trim() || null }
+          : {}),
+        ...(updateMenuDto.isAvailable !== undefined
+          ? { isAvailable: updateMenuDto.isAvailable }
+          : {}),
+      },
+    });
   }
 
-  remove(id: number): { message: string; data: Menu } {
-    const index = this.menus.findIndex((item) => item.id === id);
-    if (index === -1) {
-      throw new NotFoundException(`Menu dengan ID ${id} tidak ditemukan.`);
-    }
+  async remove(id: number): Promise<{ message: string; data: Menu }> {
+    const existing = await this.findOne(id);
 
-    const [deleted] = this.menus.splice(index, 1);
+    await this.prisma.menu.delete({
+      where: { id },
+    });
+
     return {
       message: `Menu dengan ID ${id} berhasil dihapus.`,
-      data: deleted,
+      data: existing,
     };
   }
 }
