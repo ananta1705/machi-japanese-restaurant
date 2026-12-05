@@ -101,6 +101,7 @@
     initFavoriteToggleFeedback();
     initScrollAnimations();
     initUnifiedOrderCart();
+    initLiveMenuCatalog();
   });
 
 
@@ -1178,7 +1179,9 @@ Halo Machi! Mohon konfirmasi pesanan saya.`;
       $submitBtn.prop('disabled', true).text('Menyimpan Pesanan...');
 
       try {
-        const response = await fetch('http://localhost:3000/orders', {
+        const apiHost =
+          window.location.hostname === '127.0.0.1' ? '127.0.0.1' : 'localhost';
+        const response = await fetch(`http://${apiHost}:3000/orders`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -1252,6 +1255,151 @@ Halo Machi! Mohon konfirmasi pesanan saya.`;
     });
 
     renderCart();
+  }
+
+
+  // =========================================================================
+  // 12. LIVE DATABASE MENU CATALOG ON menu.html (GET /menus FROM POSTGRESQL)
+  // =========================================================================
+  function initLiveMenuCatalog() {
+    const $ramenSection = $('section#ramen');
+    if ($ramenSection.length === 0) return;
+
+    const apiHost =
+      window.location.hostname === '127.0.0.1' ? '127.0.0.1' : 'localhost';
+    const apiUrl = `http://${apiHost}:3000/menus`;
+
+    const $liveSection = $(`
+      <section id="live-db-menus" class="py-10 sm:py-14 px-4 sm:px-8 lg:px-12 xl:px-20 border-b-2 border-sumi/15 bg-washi">
+        <div class="mx-auto w-full max-w-screen-2xl">
+          <div class="mb-6 pb-4 border-b-2 border-sumi/15">
+            <span class="inline-block px-3 py-1 rounded-md bg-aka text-white font-heading font-extrabold text-[11px] uppercase tracking-wider mb-2" lang="ja">おすすめ • MENU TERBARU</span>
+            <h2 class="font-heading font-black text-2xl sm:text-3xl text-sumi uppercase">Menu Pilihan Kedai Hari Ini</h2>
+            <p class="text-xs sm:text-sm text-sumi/75 mt-1">Hidangan terbaru dan menu favorit yang tersedia hari ini di Machi Senopati.</p>
+          </div>
+          <div id="live-db-menus-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+            <p class="text-xs text-sumi/70 col-span-full">Memuat daftar menu terbaru...</p>
+          </div>
+        </div>
+      </section>
+    `);
+
+    $ramenSection.before($liveSection);
+
+    function formatRp(num) {
+      return new Intl.NumberFormat('id-ID', {
+        style: 'currency',
+        currency: 'IDR',
+        maximumFractionDigits: 0,
+      }).format(Number(num) || 0);
+    }
+
+    fetch(apiUrl, { headers: { Accept: 'application/json' } })
+      .then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.json();
+      })
+      .then((menus) => {
+        const $grid = $('#live-db-menus-grid');
+        if (!Array.isArray(menus) || menus.length === 0) {
+          $grid.html(
+            '<p class="text-xs text-sumi/70 col-span-full">Belum ada data menu di database PostgreSQL.</p>',
+          );
+          return;
+        }
+
+        const categoryMeta = {
+          Ramen: {
+            img: 'https://images.unsplash.com/photo-1569718212165-3a8278d5f624?w=800&q=80&auto=format',
+            kanji: '拉麺 • RAMEN',
+          },
+          Sushi: {
+            img: './assets/images/sushi/sushi.png',
+            kanji: '寿司 • SUSHI',
+          },
+          Donburi: {
+            img: './assets/images/donburi/katsu.png',
+            kanji: '丼物 • DONBURI',
+          },
+          Matcha: {
+            img: './assets/images/matcha/matcha.png',
+            kanji: '宇治抹茶 • MATCHA',
+          },
+          Minuman: {
+            img: 'https://images.unsplash.com/photo-1576092768241-dec231879fc3?w=800&q=80&auto=format',
+            kanji: '飲物 • MINUMAN',
+          },
+          Sampingan: {
+            img: './assets/images/snacks/snacks.png',
+            kanji: '一品 • SAMPINGAN',
+          },
+          Dessert: {
+            img: 'https://images.unsplash.com/photo-1509440159596-0249088772ff?w=800&q=80&auto=format',
+            kanji: '甘味 • DESSERT',
+          },
+        };
+
+        function resolveMenuImage(item) {
+          if (item.imageUrl && String(item.imageUrl).trim()) {
+            return String(item.imageUrl).trim();
+          }
+          const lower = String(item.name || '').toLowerCase();
+          if (lower.includes('tantanmen')) {
+            return 'https://images.unsplash.com/photo-1617093727343-374698b1b08d?w=800&q=80&auto=format';
+          }
+          const meta = categoryMeta[item.category] || categoryMeta.Ramen;
+          return meta.img;
+        }
+
+        const cardsHtml = menus
+          .map((item) => {
+            const available = Boolean(item.isAvailable);
+            const meta = categoryMeta[item.category] || {
+              img: categoryMeta.Ramen.img,
+              kanji: '特製 • MENU MACHI',
+            };
+            const imgSrc = resolveMenuImage(item);
+            const statusBadge = available
+              ? '<span class="inline-block px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-aka text-white shadow-md">Tersedia</span>'
+              : '<span class="inline-block px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-sumi text-white shadow-md">Habis</span>';
+
+            const actionBtn = available
+              ? `<button type="button" data-add-cart data-name="${escapeHtml(item.name)}" data-price="${Number(item.price) || 0}" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-aka hover:bg-aka-deep text-white text-xs font-bold shadow-md hover:shadow-lg transition transform hover:-translate-y-0.5"><svg class="size-3.5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg><span>Pesan</span></button>`
+              : `<button type="button" disabled class="inline-flex items-center px-4 py-2 rounded-xl bg-sumi/10 text-sumi/50 text-xs font-bold border border-sumi/20 cursor-not-allowed">Habis</button>`;
+
+            return `
+              <article class="h-full group relative flex flex-col justify-between bg-white dark:bg-neutral-900 rounded-3xl border-2 border-sumi/15 dark:border-white/15 p-4 sm:p-5 shadow-sm hover:shadow-xl transition-all duration-300 hover:-translate-y-1">
+                <div>
+                  <figure class="group relative w-full aspect-square rounded-2xl overflow-hidden border-2 border-sumi/10 dark:border-white/10 mb-4 bg-sumi/5">
+                    <img src="${imgSrc}" alt="${escapeHtml(item.name)}" loading="lazy"
+                         class="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105 group-hover:brightness-90">
+                    <figcaption class="absolute top-2.5 left-2.5 z-10 flex items-center gap-1.5">
+                      ${statusBadge}
+                      <span class="inline-block px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-ai text-white shadow-md">${escapeHtml(item.category)}</span>
+                    </figcaption>
+                  </figure>
+                  <div class="space-y-1.5">
+                    <span lang="ja" class="block text-xs font-kanji font-bold text-aka">${meta.kanji}</span>
+                    <h3 class="font-heading font-black text-base sm:text-lg text-sumi dark:text-washi leading-snug">${escapeHtml(item.name)}</h3>
+                    <p class="text-xs text-sumi/70 dark:text-washi/70 line-clamp-2 leading-relaxed">${escapeHtml(item.description)}</p>
+                  </div>
+                </div>
+                <div class="mt-4 pt-3 border-t border-sumi/10 dark:border-white/10 flex items-center justify-between gap-2">
+                  <data value="${Number(item.price) || 0}" class="font-heading font-black text-lg text-sumi dark:text-washi">${formatRp(item.price)}</data>
+                  ${actionBtn}
+                </div>
+              </article>
+            `;
+          })
+          .join('');
+
+        $grid.html(cardsHtml);
+      })
+      .catch(() => {
+        $('#live-db-menus-grid').html(
+          '<p class="text-xs text-aka-deep col-span-full">Server backend NestJS (port 3000) belum aktif. Nyalakan backend untuk melihat menu terbaru dari PostgreSQL.</p>',
+        );
+      });
   }
 
 

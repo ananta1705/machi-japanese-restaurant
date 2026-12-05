@@ -6,7 +6,9 @@
 (function () {
   'use strict';
 
-  const API_BASE_URL = 'http://localhost:3000/menus';
+  const API_HOST =
+    window.location.hostname === '127.0.0.1' ? '127.0.0.1' : 'localhost';
+  const API_BASE_URL = `http://${API_HOST}:3000/menus`;
 
   const state = {
     menus: [],
@@ -36,6 +38,7 @@
     inputDescription: document.getElementById('menu-description'),
     inputPrice: document.getElementById('menu-price'),
     inputCategory: document.getElementById('menu-category'),
+    inputImageUrl: document.getElementById('menu-image-url'),
     inputAvailable: document.getElementById('menu-available'),
     btnSubmit: document.getElementById('btn-submit-menu'),
     btnCancelEdit: document.getElementById('btn-cancel-edit'),
@@ -247,20 +250,27 @@
           ? '<span class="admin-badge admin-badge-available">Tersedia</span>'
           : '<span class="admin-badge admin-badge-unavailable">Habis</span>';
 
+        const thumbHtml = menu.imageUrl
+          ? `<img src="${escapeHtml(menu.imageUrl)}" alt="${escapeHtml(menu.name)}" class="w-16 h-16 rounded-xl object-cover border-2 border-sumi/20 shrink-0">`
+          : '';
+
         return `
           <article class="admin-menu-card ${isEditing ? 'is-editing' : ''}" data-menu-id="${menu.id}">
             <div class="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-              <div class="min-w-0 flex-1">
-                <div class="flex flex-wrap items-center gap-2 mb-2">
-                  <span class="text-xs font-heading font-extrabold text-sumi/60">#${menu.id}</span>
-                  <span class="admin-badge admin-badge-category">${escapeHtml(menu.category)}</span>
-                  ${statusBadge}
-                </div>
-                <h3 class="font-heading font-black text-lg text-sumi leading-snug">${escapeHtml(menu.name)}</h3>
-                <p class="text-sm text-sumi/80 mt-1 leading-relaxed">${escapeHtml(menu.description)}</p>
-                <div class="flex flex-wrap items-center gap-4 mt-3 text-xs text-sumi/70">
-                  <strong class="font-heading font-black text-base text-aka-deep">${formatRupiah(menu.price)}</strong>
-                  <span>Dibuat: ${formatDate(menu.createdAt)}</span>
+              <div class="flex items-start gap-3 min-w-0 flex-1">
+                ${thumbHtml}
+                <div class="min-w-0 flex-1">
+                  <div class="flex flex-wrap items-center gap-2 mb-2">
+                    <span class="text-xs font-heading font-extrabold text-sumi/60">#${menu.id}</span>
+                    <span class="admin-badge admin-badge-category">${escapeHtml(menu.category)}</span>
+                    ${statusBadge}
+                  </div>
+                  <h3 class="font-heading font-black text-lg text-sumi leading-snug">${escapeHtml(menu.name)}</h3>
+                  <p class="text-sm text-sumi/80 mt-1 leading-relaxed">${escapeHtml(menu.description)}</p>
+                  <div class="flex flex-wrap items-center gap-4 mt-3 text-xs text-sumi/70">
+                    <strong class="font-heading font-black text-base text-aka-deep">${formatRupiah(menu.price)}</strong>
+                    <span>Dibuat: ${formatDate(menu.createdAt)}</span>
+                  </div>
                 </div>
               </div>
               <div class="flex sm:flex-col gap-2 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-sumi/10">
@@ -288,6 +298,7 @@
       els.inputDescription.value = menu.description;
       els.inputPrice.value = String(menu.price);
       els.inputCategory.value = menu.category;
+      els.inputImageUrl.value = menu.imageUrl || '';
       els.inputAvailable.checked = Boolean(menu.isAvailable);
       els.btnSubmit.textContent = 'Simpan Perubahan (PATCH)';
       els.btnCancelEdit.classList.remove('hidden');
@@ -369,6 +380,7 @@
       description: els.inputDescription.value.trim(),
       price: Number(els.inputPrice.value),
       category: els.inputCategory.value,
+      imageUrl: els.inputImageUrl.value.trim(),
       isAvailable: Boolean(els.inputAvailable.checked),
     };
 
