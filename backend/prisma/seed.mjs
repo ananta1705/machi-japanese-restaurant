@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import bcrypt from 'bcryptjs';
 import { PrismaClient } from '@prisma/client';
 
 const prisma = new PrismaClient();
@@ -46,8 +47,26 @@ async function main() {
       create: menu,
     });
   }
-  const count = await prisma.menu.count();
-  console.log(`Seed selesai. Total menu di PostgreSQL: ${count}`);
+
+  const adminPasswordHash = await bcrypt.hash('AdminMachi123!', 10);
+  await prisma.user.upsert({
+    where: { email: 'admin@machi.id' },
+    update: {},
+    create: {
+      name: 'Admin Machi',
+      email: 'admin@machi.id',
+      passwordHash: adminPasswordHash,
+      role: 'ADMIN',
+    },
+  });
+
+  const [menuCount, userCount] = await Promise.all([
+    prisma.menu.count(),
+    prisma.user.count(),
+  ]);
+  console.log(
+    `Seed selesai. Total menu: ${menuCount}, Total user: ${userCount}`,
+  );
 }
 
 main()

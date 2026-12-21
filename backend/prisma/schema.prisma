@@ -7,6 +7,17 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+enum Role {
+  ADMIN
+  CUSTOMER
+}
+
+enum OrderStatus {
+  DIPROSES
+  SELESAI
+  DIBATALKAN
+}
+
 model Menu {
   id          Int      @id @default(autoincrement())
   name        String   @unique
@@ -18,5 +29,50 @@ model Menu {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
+  @@index([category, isAvailable])
   @@map("menus")
+}
+
+model User {
+  id           Int      @id @default(autoincrement())
+  name         String
+  email        String   @unique
+  passwordHash String
+  role         Role     @default(CUSTOMER)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@map("users")
+}
+
+model Order {
+  id            Int         @id @default(autoincrement())
+  orderCode     String      @unique
+  customerName  String
+  phone         String
+  method        String
+  tableNo       String?
+  address       String?
+  paymentMethod String
+  notes         String?
+  totalAmount   Int
+  status        OrderStatus @default(DIPROSES)
+  items         OrderItem[]
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  @@index([status, createdAt])
+  @@map("orders")
+}
+
+model OrderItem {
+  id       Int    @id @default(autoincrement())
+  orderId  Int
+  order    Order  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  name     String
+  price    Int
+  qty      Int
+  subtotal Int
+
+  @@map("order_items")
 }
