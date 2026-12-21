@@ -9,9 +9,38 @@ import { CreateMenuDto } from './dto/create-menu.dto.js';
 import { UpdateMenuDto } from './dto/update-menu.dto.js';
 import { Menu } from './entities/menu.entity.js';
 
+interface CacheEntry<T> {
+  data: T;
+  expiresAt: number;
+}
+
 @Injectable()
 export class MenusService {
+  private readonly cacheTtlMs = 30_000;
+  private readonly cache = new Map<string, CacheEntry<unknown>>();
+
   constructor(private readonly prisma: PrismaService) {}
+
+  private getFromCache<T>(key: string): T | null {
+    const entry = this.cache.get(key);
+    if (!entry) return null;
+    if (Date.now() > entry.expiresAt) {
+      this.cache.delete(key);
+      return null;
+    }
+    return entry.data as T;
+  }
+
+  private setCache<T>(key: string, data: T): void {
+    this.cache.set(key, {
+      data,
+      expiresAt: Date.now() + this.cacheTtlMs,
+    });
+  }
+
+  private invalidateCache(): void {
+    this.cache.clear();
+  }
 
   private async ensureUniqueName(
     name: string,
@@ -38,7 +67,7 @@ export class MenusService {
     await this.ensureUniqueName(createMenuDto.name);
 
     try {
-      return await this.prisma.menu.create({
+      const created = await this.prisma.menu.create({
         data: {
           name: createMenuDto.name.trim(),
           description: createMenuDto.description.trim(),
@@ -48,6 +77,8 @@ export class MenusService {
           isAvailable: createMenuDto.isAvailable ?? true,
         },
       });
+      this.invalidateCache();
+      return created;
     } catch (error) {
       if (
         error instanceof Prisma.PrismaClientKnownRequestError &&
@@ -61,23 +92,58 @@ export class MenusService {
     }
   }
 
-  async findAll(): Promise<Menu[]> {
-    return this.prisma.menu.findMany({
-      orderBy: { id: 'asc' },
-    });
-  }
+  async findAll(
+    category?: string,
+    search?: string,
+    available?: boolean,
+  ): Promise<Menu[]> {
+    const hasFilter = Boolean(category || search || available !== undefined);
 
-  async findByCategory(category?: string, availableOnly?: boolean): Promise<Menu[]> {
-    return this.prisma.menu.findMany({
-      where: {
-        ...(category ? { category: { equals: category, mode: 'insensitive' } } : {}),
-        ...(availableOnly ? { isAvailable: true } : {}),
-      },
+    if (!hasFilter) {
+      const cached = this.getFromCache<Menu[]>('menus:all');
+      if (cached) return cached;
+    }
+
+    const where: Prisma.MenuWhereInput = {};
+    if (category) {
+      where.category = { equals: category.trim(), mode: 'insensitive' };
+    }
+    if (available !== undefined) {
+      where.isAvailable = available;
+    }
+    if (search) {
+      const q = search.trim();
+      where.OR = [
+        { name: { contains: q, mode: 'insensitive' } },
+        { description: { contains: q, mode: 'insensitive' } },
+      ];
+    }
+
+    const menus = await this.prisma.menu.findMany({
+      where,
       orderBy: { id: 'asc' },
     });
+
+    if (!hasFilter) {
+      this.setCache('menus:all', menus);
+    }
+
+    return menus;
   }
 
   async getStats() {
+    const cached = this.getFromCache<{
+      totalMenus: number;
+      availableMenus: number;
+      unavailableMenus: number;
+      byCategory: Array<{
+        category: string;
+        count: number;
+        averagePrice: number;
+      }>;
+    }>('menus:stats');
+    if (cached) return cached;
+
     const [totalMenus, availableMenus, unavailableMenus, byCategory] =
       await Promise.all([
         this.prisma.menu.count(),
@@ -91,7 +157,7 @@ export class MenusService {
         }),
       ]);
 
-    return {
+    const stats = {
       totalMenus,
       availableMenus,
       unavailableMenus,
@@ -101,6 +167,9 @@ export class MenusService {
         averagePrice: Math.round(row._avg.price ?? 0),
       })),
     };
+
+    this.setCache('menus:stats', stats);
+    return stats;
   }
 
   async findOne(id: number): Promise<Menu> {
@@ -120,7 +189,7 @@ export class MenusService {
       await this.ensureUniqueName(updateMenuDto.name, id);
     }
 
-    return this.prisma.menu.update({
+    const updated = await this.prisma.menu.update({
       where: { id },
       data: {
         ...(updateMenuDto.name !== undefined
@@ -143,6 +212,9 @@ export class MenusService {
           : {}),
       },
     });
+
+    this.invalidateCache();
+    return updated;
   }
 
   async remove(id: number): Promise<{ message: string; data: Menu }> {
@@ -152,6 +224,7 @@ export class MenusService {
       where: { id },
     });
 
+    this.invalidateCache();
     return {
       message: `Menu dengan ID ${id} berhasil dihapus.`,
       data: existing,
