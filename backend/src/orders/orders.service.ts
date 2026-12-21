@@ -1,87 +1,75 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import * as fs from 'node:fs';
-import * as path from 'node:path';
-import { CreateOrderDto } from './dto/create-order.dto.js';
-import { Order, OrderItem } from './entities/order.entity.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+import { CreateOrderDto, UpdateOrderStatusDto } from './dto/create-order.dto.js';
 
 @Injectable()
 export class OrdersService {
-  private readonly dataFilePath = path.join(process.cwd(), 'data', 'orders.json');
-  private orders: Order[] = [];
-  private nextId = 1;
+  constructor(private readonly prisma: PrismaService) {}
 
-  constructor() {
-    this.loadFromDisk();
-  }
-
-  private loadFromDisk(): void {
-    try {
-      if (fs.existsSync(this.dataFilePath)) {
-        const raw = fs.readFileSync(this.dataFilePath, 'utf-8');
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) {
-          this.orders = parsed;
-          const maxId = this.orders.reduce((max, item) => Math.max(max, Number(item.id) || 0), 0);
-          this.nextId = maxId + 1;
-        }
-      }
-    } catch {
-      this.orders = [];
-      this.nextId = 1;
-    }
-  }
-
-  private saveToDisk(): void {
-    const dir = path.dirname(this.dataFilePath);
-    if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true });
-    }
-    fs.writeFileSync(this.dataFilePath, JSON.stringify(this.orders, null, 2), 'utf-8');
-  }
-
-  create(createOrderDto: CreateOrderDto): Order {
-    const id = this.nextId++;
-    const orderCode = `MCH-${String(id).padStart(4, '0')}`;
-
-    const items: OrderItem[] = createOrderDto.items.map((item) => ({
+  async create(createOrderDto: CreateOrderDto) {
+    const itemsData = createOrderDto.items.map((item) => ({
       name: item.name.trim(),
       price: item.price,
       qty: item.qty,
       subtotal: item.price * item.qty,
     }));
 
-    const totalAmount = items.reduce((sum, item) => sum + item.subtotal, 0);
+    const totalAmount = itemsData.reduce((sum, item) => sum + item.subtotal, 0);
+    const uniqueCode = `MCH-${Date.now().toString(36).toUpperCase().slice(-5)}${Math.floor(10 + Math.random() * 89)}`;
 
-    const newOrder: Order = {
-      id,
-      orderCode,
-      customerName: createOrderDto.customerName.trim(),
-      phone: createOrderDto.phone.trim(),
-      method: createOrderDto.method,
-      tableNo: createOrderDto.tableNo?.trim() || undefined,
-      address: createOrderDto.address?.trim() || undefined,
-      paymentMethod: createOrderDto.paymentMethod,
-      notes: createOrderDto.notes?.trim() || undefined,
-      items,
-      totalAmount,
-      status: 'DIPROSES',
-      createdAt: new Date(),
-    };
-
-    this.orders.unshift(newOrder);
-    this.saveToDisk();
-    return newOrder;
+    return this.prisma.order.create({
+      data: {
+        orderCode: uniqueCode,
+        customerName: createOrderDto.customerName.trim(),
+        phone: createOrderDto.phone.trim(),
+        method: createOrderDto.method,
+        tableNo: createOrderDto.tableNo?.trim() || null,
+        address: createOrderDto.address?.trim() || null,
+        paymentMethod: createOrderDto.paymentMethod.trim(),
+        notes: createOrderDto.notes?.trim() || null,
+        totalAmount,
+        status: 'DIPROSES',
+        items: {
+          create: itemsData,
+        },
+      },
+      include: { items: true },
+    });
   }
 
-  findAll(): Order[] {
-    return this.orders;
+  async findAll() {
+    return this.prisma.order.findMany({
+      include: { items: true },
+      orderBy: { createdAt: 'desc' },
+    });
   }
 
-  findOne(id: number): Order {
-    const order = this.orders.find((item) => item.id === id);
+  async findOne(id: number) {
+    const order = await this.prisma.order.findUnique({
+      where: { id },
+      include: { items: true },
+    });
     if (!order) {
       throw new NotFoundException(`Pesanan dengan ID ${id} tidak ditemukan.`);
     }
     return order;
+  }
+
+  async updateStatus(id: number, dto: UpdateOrderStatusDto) {
+    await this.findOne(id);
+    return this.prisma.order.update({
+      where: { id },
+      data: { status: dto.status },
+      include: { items: true },
+    });
+  }
+
+  async remove(id: number) {
+    const existing = await this.findOne(id);
+    await this.prisma.order.delete({ where: { id } });
+    return {
+      message: `Pesanan dengan ID ${id} berhasil dihapus.`,
+      data: existing,
+    };
   }
 }
