@@ -102,6 +102,7 @@
     initScrollAnimations();
     initUnifiedOrderCart();
     initLiveMenuCatalog();
+    initAiSommelier();
   });
 
 
@@ -1179,9 +1180,10 @@ Halo Machi! Mohon konfirmasi pesanan saya.`;
       $submitBtn.prop('disabled', true).text('Menyimpan Pesanan...');
 
       try {
-        const apiHost =
-          window.location.hostname === '127.0.0.1' ? '127.0.0.1' : 'localhost';
-        const response = await fetch(`http://${apiHost}:3000/orders`, {
+        const apiBase =
+          window.MACHI_API_BASE ||
+          `http://${window.location.hostname === '127.0.0.1' ? '127.0.0.1' : 'localhost'}:3000`;
+        const response = await fetch(`${apiBase}/orders`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -1265,9 +1267,10 @@ Halo Machi! Mohon konfirmasi pesanan saya.`;
     const $ramenSection = $('section#ramen');
     if ($ramenSection.length === 0) return;
 
-    const apiHost =
-      window.location.hostname === '127.0.0.1' ? '127.0.0.1' : 'localhost';
-    const apiUrl = `http://${apiHost}:3000/menus`;
+    const apiBase =
+      window.MACHI_API_BASE ||
+      `http://${window.location.hostname === '127.0.0.1' ? '127.0.0.1' : 'localhost'}:3000`;
+    const apiUrl = `${apiBase}/menus`;
 
     const $liveSection = $(`
       <section id="live-db-menus" class="py-10 sm:py-14 px-4 sm:px-8 lg:px-12 xl:px-20 border-b-2 border-sumi/15 bg-washi">
@@ -1400,6 +1403,129 @@ Halo Machi! Mohon konfirmasi pesanan saya.`;
           '<p class="text-xs text-aka-deep col-span-full">Server backend NestJS (port 3000) belum aktif. Nyalakan backend untuk melihat menu terbaru dari PostgreSQL.</p>',
         );
       });
+  }
+
+
+  // =========================================================================
+  // 13. MACHI AI SOMMELIER (POST /ai/recommend)
+  // =========================================================================
+  function initAiSommelier() {
+    const $form = $('#ai-recommend-form');
+    if ($form.length === 0) return;
+
+    const apiBase =
+      window.MACHI_API_BASE ||
+      `http://${window.location.hostname === '127.0.0.1' ? '127.0.0.1' : 'localhost'}:3000`;
+
+    const $prompt = $('#ai-prompt-input');
+    const $budget = $('#ai-budget-input');
+    const $submit = $('#btn-ai-submit');
+    const $loading = $('#ai-loading-state');
+    const $error = $('#ai-error-state');
+    const $result = $('#ai-result-container');
+    const $reply = $('#ai-reply-text');
+    const $provider = $('#ai-provider-badge');
+    const $grid = $('#ai-recommendations-grid');
+
+    function formatRp(num) {
+      return new Intl.NumberFormat('id-ID', {
+        style: 'currency',
+        currency: 'IDR',
+        maximumFractionDigits: 0,
+      }).format(Number(num) || 0);
+    }
+
+    $('[data-ai-preset]').on('click', function () {
+      $prompt.val($(this).data('ai-preset'));
+      $form.trigger('submit');
+    });
+
+    $form.on('submit', async function (e) {
+      e.preventDefault();
+      const prompt = String($prompt.val() || '').trim();
+      const rawBudget = String($budget.val() || '').trim();
+
+      $error.addClass('hidden');
+      if (prompt.length < 3) {
+        $error.text('Tuliskan permintaan menu minimal 3 karakter.').removeClass('hidden');
+        $prompt.focus();
+        return;
+      }
+
+      const payload = { prompt };
+      if (rawBudget) {
+        const parsed = Number(rawBudget);
+        if (!Number.isFinite(parsed) || parsed < 10000) {
+          $error.text('Batas harga minimal Rp 10.000.').removeClass('hidden');
+          $budget.focus();
+          return;
+        }
+        payload.budget = parsed;
+      }
+
+      $result.addClass('hidden');
+      $loading.removeClass('hidden');
+      $submit.prop('disabled', true).text('Memproses...');
+
+      try {
+        const res = await fetch(`${apiBase}/ai/recommend`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json().catch(() => null);
+        if (!res.ok) {
+          const msg =
+            data && Array.isArray(data.message)
+              ? data.message[0]
+              : data && data.message
+                ? data.message
+                : `Permintaan gagal (HTTP ${res.status}).`;
+          $error.text(msg).removeClass('hidden');
+          return;
+        }
+
+        $reply.text(data.reply || 'Berikut rekomendasi menu Machi untukmu.');
+        $provider.text(
+          data.isAiGenerated ? `LLM: ${String(data.provider).toUpperCase()}` : 'KATALOG LOKAL',
+        );
+
+        const recs = Array.isArray(data.recommendations) ? data.recommendations : [];
+        if (recs.length === 0) {
+          $grid.html(
+            '<p class="text-xs text-sumi/70 col-span-full">Tidak ada menu tersedia yang sesuai.</p>',
+          );
+        } else {
+          $grid.html(
+            recs
+              .map(
+                (item) => `
+              <article class="bg-white rounded-xl border-2 border-sumi p-4 flex flex-col justify-between gap-3">
+                <div>
+                  <span class="inline-block px-2 py-0.5 rounded bg-ai text-white text-[10px] font-heading font-extrabold uppercase mb-1.5">${escapeHtml(item.category)}</span>
+                  <h3 class="font-heading font-black text-base text-sumi leading-snug">${escapeHtml(item.name)}</h3>
+                  <p class="text-xs text-sumi/75 mt-1 leading-relaxed">${escapeHtml(item.description)}</p>
+                </div>
+                <div class="pt-2.5 border-t border-sumi/15 flex items-center justify-between gap-2">
+                  <strong class="font-heading font-black text-sm text-aka-deep">${formatRp(item.price)}</strong>
+                  <button type="button" data-add-cart data-name="${escapeHtml(item.name)}" data-price="${Number(item.price) || 0}" class="min-h-[40px] px-3 py-1.5 rounded-lg bg-aka-deep hover:bg-sumi text-white text-xs font-heading font-extrabold border border-sumi transition">+ Tambah</button>
+                </div>
+              </article>`,
+              )
+              .join(''),
+          );
+        }
+
+        $result.removeClass('hidden');
+      } catch {
+        $error
+          .text(`Tidak dapat terhubung ke ${apiBase}/ai/recommend. Pastikan server backend aktif.`)
+          .removeClass('hidden');
+      } finally {
+        $loading.addClass('hidden');
+        $submit.prop('disabled', false).text('Minta Rekomendasi');
+      }
+    });
   }
 
 

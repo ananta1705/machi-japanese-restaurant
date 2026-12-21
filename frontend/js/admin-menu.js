@@ -1,17 +1,25 @@
 /**
- * MACHI Japanese Restaurant: Admin Menu Management Script
- * Connects admin-menu.html to NestJS REST API (http://localhost:3000/menus)
- * using native Fetch API (GET, POST, PATCH, DELETE).
+ * MACHI Japanese Restaurant: Admin Menu & Orders Script (JWT Authenticated)
+ * Uses window.MACHI_API_BASE (from config.js) with native Fetch API.
  */
 (function () {
   'use strict';
 
-  const API_HOST =
-    window.location.hostname === '127.0.0.1' ? '127.0.0.1' : 'localhost';
-  const API_BASE_URL = `http://${API_HOST}:3000/menus`;
+  const API_ROOT =
+    window.MACHI_API_BASE ||
+    `http://${window.location.hostname === '127.0.0.1' ? '127.0.0.1' : 'localhost'}:3000`;
+  const MENUS_URL = `${API_ROOT}/menus`;
+  const ORDERS_URL = `${API_ROOT}/orders`;
+  const AUTH_URL = `${API_ROOT}/auth`;
+  const AI_DRAFT_URL = `${API_ROOT}/ai/menu-draft`;
+  const TOKEN_KEY = 'machi_admin_token';
 
   const state = {
+    token: sessionStorage.getItem(TOKEN_KEY) || '',
+    user: null,
+    activeTab: 'menus',
     menus: [],
+    orders: [],
     editingId: null,
     deletingId: null,
     selectedCategory: 'ALL',
@@ -20,9 +28,25 @@
     isSubmitting: false,
   };
 
-  // DOM Elements
   const els = {
     apiStatus: document.getElementById('api-status-badge'),
+    swaggerLink: document.getElementById('nav-swagger-link'),
+    userBadge: document.getElementById('admin-user-badge'),
+    btnLogout: document.getElementById('btn-admin-logout'),
+
+    loginSection: document.getElementById('admin-login-section'),
+    loginForm: document.getElementById('admin-login-form'),
+    loginEmail: document.getElementById('login-email'),
+    loginPassword: document.getElementById('login-password'),
+    loginError: document.getElementById('login-error-box'),
+    btnLoginSubmit: document.getElementById('btn-login-submit'),
+
+    workspace: document.getElementById('admin-workspace'),
+    tabBtnMenus: document.getElementById('tab-btn-menus'),
+    tabBtnOrders: document.getElementById('tab-btn-orders'),
+    tabPanelMenus: document.getElementById('tab-panel-menus'),
+    tabPanelOrders: document.getElementById('tab-panel-orders'),
+
     statTotal: document.getElementById('stat-total-menus'),
     statAvailable: document.getElementById('stat-available-menus'),
     statCategories: document.getElementById('stat-categories-count'),
@@ -33,6 +57,12 @@
     formErrorBox: document.getElementById('form-error-box'),
     formErrorTitle: document.getElementById('form-error-title'),
     formErrorList: document.getElementById('form-error-list'),
+
+    aiDraftInput: document.getElementById('ai-draft-input'),
+    btnGenerateAiDraft: document.getElementById('btn-generate-ai-draft'),
+    btnAiSamplePrompt: document.getElementById('btn-ai-sample-prompt'),
+    aiDraftError: document.getElementById('ai-draft-error'),
+    aiDraftNotice: document.getElementById('ai-draft-notice'),
 
     inputName: document.getElementById('menu-name'),
     inputDescription: document.getElementById('menu-description'),
@@ -55,6 +85,13 @@
     menuList: document.getElementById('admin-menu-list'),
     resultCount: document.getElementById('list-result-count'),
 
+    btnRefreshOrders: document.getElementById('btn-refresh-orders'),
+    ordersCount: document.getElementById('orders-result-count'),
+    ordersLoading: document.getElementById('orders-loading-state'),
+    ordersError: document.getElementById('orders-error-state'),
+    ordersEmpty: document.getElementById('orders-empty-state'),
+    ordersList: document.getElementById('admin-orders-list'),
+
     toastRegion: document.getElementById('admin-toast-region'),
     deleteDialog: document.getElementById('delete-confirm-dialog'),
     deleteTargetName: document.getElementById('delete-target-name'),
@@ -62,9 +99,17 @@
     btnCancelDelete: document.getElementById('btn-cancel-delete'),
   };
 
-  // =========================================================================
-  // HELPERS
-  // =========================================================================
+  if (els.swaggerLink) {
+    els.swaggerLink.href = `${API_ROOT}/api-docs`;
+  }
+
+  function authHeaders(extra = {}) {
+    const headers = { Accept: 'application/json', ...extra };
+    if (state.token) {
+      headers.Authorization = `Bearer ${state.token}`;
+    }
+    return headers;
+  }
 
   function formatRupiah(amount) {
     return new Intl.NumberFormat('id-ID', {
@@ -82,6 +127,8 @@
       day: '2-digit',
       month: 'short',
       year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
     }).format(date);
   }
 
@@ -99,8 +146,8 @@
         : type === 'info'
           ? 'admin-toast-info'
           : 'admin-toast-success';
-
-    const label = type === 'error' ? 'Gagal' : type === 'info' ? 'Info' : 'Berhasil';
+    const label =
+      type === 'error' ? 'Gagal' : type === 'info' ? 'Info' : 'Berhasil';
     toast.className = `admin-toast ${typeClass} flex items-start justify-between gap-3`;
     toast.setAttribute('role', 'status');
     toast.innerHTML = `
@@ -110,10 +157,7 @@
       </div>
       <button type="button" class="font-bold px-2 py-0.5 rounded hover:bg-black/10" aria-label="Tutup notifikasi">✕</button>
     `;
-
-    const closeBtn = toast.querySelector('button');
-    closeBtn.addEventListener('click', () => toast.remove());
-
+    toast.querySelector('button').addEventListener('click', () => toast.remove());
     els.toastRegion.appendChild(toast);
     setTimeout(() => {
       if (toast.isConnected) toast.remove();
@@ -124,10 +168,32 @@
     if (!els.apiStatus) return;
     if (connected) {
       els.apiStatus.className = 'admin-badge admin-badge-available';
-      els.apiStatus.textContent = text || 'API Terhubung (Port 3000)';
+      els.apiStatus.textContent = text || 'API Terhubung';
     } else {
       els.apiStatus.className = 'admin-badge admin-badge-unavailable';
       els.apiStatus.textContent = text || 'API Tidak Terjangkau';
+    }
+  }
+
+  function setAuthenticatedView(user) {
+    state.user = user;
+    const isAuth = Boolean(user && state.token);
+    els.loginSection.classList.toggle('hidden', isAuth);
+    els.workspace.classList.toggle('hidden', !isAuth);
+    els.userBadge.classList.toggle('hidden', !isAuth);
+    els.btnLogout.classList.toggle('hidden', !isAuth);
+    if (isAuth) {
+      els.userBadge.textContent = `${user.name} (${user.role})`;
+    }
+  }
+
+  function handleUnauthorized(message) {
+    state.token = '';
+    sessionStorage.removeItem(TOKEN_KEY);
+    setAuthenticatedView(null);
+    if (message) {
+      els.loginError.textContent = message;
+      els.loginError.classList.remove('hidden');
     }
   }
 
@@ -135,6 +201,122 @@
     els.formErrorBox.classList.add('hidden');
     els.formErrorTitle.textContent = '';
     els.formErrorList.innerHTML = '';
+  }
+
+  function clearAiFeedback() {
+    if (els.aiDraftError) {
+      els.aiDraftError.classList.add('hidden');
+      els.aiDraftError.innerHTML = '';
+    }
+    if (els.aiDraftNotice) {
+      els.aiDraftNotice.classList.add('hidden');
+      els.aiDraftNotice.innerHTML = '';
+    }
+  }
+
+  function showAiError(title, messages) {
+    if (!els.aiDraftError) return;
+    const list = Array.isArray(messages) ? messages : [messages];
+    const itemsHtml = list.map((msg) => `<li>${escapeHtml(msg)}</li>`).join('');
+    els.aiDraftError.innerHTML = `
+      <strong class="font-heading font-extrabold block mb-1 uppercase">${escapeHtml(title)}</strong>
+      <ul class="list-disc pl-4 space-y-0.5">${itemsHtml}</ul>
+    `;
+    els.aiDraftError.classList.remove('hidden');
+  }
+
+  function showAiDraftNotice(data) {
+    if (!els.aiDraftNotice) return;
+    const warnings = Array.isArray(data.warnings) ? data.warnings : [];
+    const warningsHtml =
+      warnings.length > 0
+        ? `
+          <div class="mt-2 pt-2 border-t border-[#2E5E24]/25">
+            <strong class="block font-bold mb-1">Catatan normalisasi output:</strong>
+            <ul class="list-disc pl-4 space-y-0.5">
+              ${warnings.map((w) => `<li>${escapeHtml(w)}</li>`).join('')}
+            </ul>
+          </div>
+        `
+        : '';
+    const providerLabel = String(data.provider || 'ai').toUpperCase();
+    const modelLabel = data.model ? ` (${data.model})` : '';
+
+    els.aiDraftNotice.innerHTML = `
+      <strong class="font-heading font-extrabold block mb-1 uppercase">Draf AI Siap Ditinjau (${escapeHtml(providerLabel + modelLabel)})</strong>
+      <p>Hasil di form bawah hanya <strong>draf</strong> dan <strong>belum tersimpan</strong> ke PostgreSQL. Periksa setiap field, lalu tekan <strong>Tambah Menu (POST)</strong> untuk menyimpan.</p>
+      ${warningsHtml}
+    `;
+    els.aiDraftNotice.classList.remove('hidden');
+  }
+
+  async function generateAiDraft() {
+    if (!els.aiDraftInput || !els.btnGenerateAiDraft) return;
+    clearAiFeedback();
+
+    const rawText = els.aiDraftInput.value.trim();
+    if (rawText.length < 5) {
+      showAiError('Validasi Input AI', [
+        'Masukkan teks ide menu minimal 5 karakter sebelum meminta draf AI.',
+      ]);
+      els.aiDraftInput.focus();
+      return;
+    }
+
+    els.btnGenerateAiDraft.disabled = true;
+    els.btnGenerateAiDraft.textContent = 'Menyusun Draf AI...';
+
+    try {
+      const response = await fetch(AI_DRAFT_URL, {
+        method: 'POST',
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ rawText }),
+      });
+
+      if (!response.ok) {
+        const err = await parseApiError(response);
+        if (err.status === 401) {
+          handleUnauthorized('Sesi berakhir. Silakan login kembali.');
+          return;
+        }
+        showAiError(err.title, err.messages);
+        showToast(`${err.title}: ${err.messages[0]}`, 'error');
+        return;
+      }
+
+      const data = await response.json();
+      if (!data || !data.draft) {
+        showAiError('Respons AI Tidak Valid', [
+          'Server tidak mengembalikan objek draf menu yang diharapkan.',
+        ]);
+        return;
+      }
+
+      if (state.editingId !== null) {
+        setFormMode(null);
+      }
+
+      els.inputName.value = String(data.draft.name ?? '');
+      els.inputDescription.value = String(data.draft.description ?? '');
+      els.inputPrice.value = String(data.draft.price ?? '');
+      els.inputCategory.value = String(data.draft.category ?? 'Ramen');
+      els.inputAvailable.checked = Boolean(data.draft.isAvailable);
+
+      showAiDraftNotice(data);
+      showToast(
+        'Draf AI berhasil diisi ke form. Tinjau lalu tekan Tambah Menu (POST) untuk menyimpan.',
+        'info',
+      );
+      els.inputName.focus();
+    } catch {
+      showAiError('Koneksi AI Gagal', [
+        `Tidak dapat terhubung ke ${AI_DRAFT_URL}. Pastikan backend NestJS aktif.`,
+      ]);
+      showToast('Gagal terhubung ke endpoint AI backend.', 'error');
+    } finally {
+      els.btnGenerateAiDraft.disabled = false;
+      els.btnGenerateAiDraft.textContent = 'Buat Draf AI (POST /ai/menu-draft)';
+    }
   }
 
   function showFormErrors(title, messages) {
@@ -166,42 +348,142 @@
         : [`Permintaan gagal dengan status HTTP ${response.status}.`];
 
     if (response.status === 400) {
-      return {
-        status: 400,
-        title: 'Validasi Data Gagal (HTTP 400)',
-        messages,
-      };
+      return { status: 400, title: 'Validasi Data Gagal (HTTP 400)', messages };
+    }
+    if (response.status === 401) {
+      return { status: 401, title: 'Belum Login / Token Kedaluwarsa (HTTP 401)', messages };
+    }
+    if (response.status === 403) {
+      return { status: 403, title: 'Akses Ditolak (HTTP 403)', messages };
     }
     if (response.status === 404) {
-      return {
-        status: 404,
-        title: 'Data Tidak Ditemukan (HTTP 404)',
-        messages,
-      };
+      return { status: 404, title: 'Data Tidak Ditemukan (HTTP 404)', messages };
     }
     if (response.status === 409) {
-      return {
-        status: 409,
-        title: 'Konflik Nama Menu (HTTP 409)',
-        messages,
-      };
+      return { status: 409, title: 'Konflik Data (HTTP 409)', messages };
     }
     return {
       status: response.status,
-      title: `Terjadi Kesalahan Server (HTTP ${response.status})`,
+      title: `Kesalahan Server (HTTP ${response.status})`,
       messages,
     };
   }
 
-  // =========================================================================
-  // RENDERING & STATES
-  // =========================================================================
+  function switchTab(tab) {
+    state.activeTab = tab;
+    const isMenus = tab === 'menus';
+    els.tabPanelMenus.classList.toggle('hidden', !isMenus);
+    els.tabPanelOrders.classList.toggle('hidden', isMenus);
+    els.tabBtnMenus.setAttribute('aria-selected', String(isMenus));
+    els.tabBtnOrders.setAttribute('aria-selected', String(!isMenus));
+    els.tabBtnMenus.className = isMenus
+      ? 'admin-btn admin-btn-navy text-xs'
+      : 'admin-btn admin-btn-secondary text-xs';
+    els.tabBtnOrders.className = !isMenus
+      ? 'admin-btn admin-btn-navy text-xs'
+      : 'admin-btn admin-btn-secondary text-xs';
 
+    if (!isMenus) {
+      fetchOrders();
+    }
+  }
+
+  // =========================================================================
+  // AUTH
+  // =========================================================================
+  async function checkHealth() {
+    try {
+      const res = await fetch(`${API_ROOT}/health`, {
+        headers: { Accept: 'application/json' },
+      });
+      if (res.ok) {
+        setApiStatus(true, 'API & DB Terhubung');
+      } else {
+        setApiStatus(false, `HTTP ${res.status}`);
+      }
+    } catch {
+      setApiStatus(false, 'Backend Tidak Aktif');
+    }
+  }
+
+  async function restoreSession() {
+    await checkHealth();
+    if (!state.token) {
+      setAuthenticatedView(null);
+      return;
+    }
+
+    try {
+      const res = await fetch(`${AUTH_URL}/profile`, { headers: authHeaders() });
+      if (!res.ok) {
+        handleUnauthorized('');
+        return;
+      }
+      const user = await res.json();
+      if (user.role !== 'ADMIN') {
+        handleUnauthorized('Akun ini bukan role ADMIN. Silakan masuk dengan akun admin.');
+        return;
+      }
+      setAuthenticatedView(user);
+      await fetchMenus();
+    } catch {
+      setAuthenticatedView(null);
+    }
+  }
+
+  async function handleLogin(event) {
+    event.preventDefault();
+    els.loginError.classList.add('hidden');
+    els.btnLoginSubmit.disabled = true;
+    els.btnLoginSubmit.textContent = 'Memeriksa...';
+
+    try {
+      const res = await fetch(`${AUTH_URL}/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({
+          email: els.loginEmail.value.trim(),
+          password: els.loginPassword.value,
+        }),
+      });
+
+      if (!res.ok) {
+        const err = await parseApiError(res);
+        els.loginError.textContent = err.messages.join(' ');
+        els.loginError.classList.remove('hidden');
+        return;
+      }
+
+      const data = await res.json();
+      if (data.user?.role !== 'ADMIN') {
+        els.loginError.textContent =
+          'Akses khusus role ADMIN. Akun CUSTOMER tidak dapat mengelola katalog.';
+        els.loginError.classList.remove('hidden');
+        return;
+      }
+
+      state.token = data.accessToken;
+      sessionStorage.setItem(TOKEN_KEY, state.token);
+      els.loginForm.reset();
+      setAuthenticatedView(data.user);
+      showToast(`Selamat datang, ${data.user.name}.`, 'success');
+      await fetchMenus();
+    } catch {
+      els.loginError.textContent = `Tidak dapat terhubung ke ${AUTH_URL}/login. Pastikan server backend aktif.`;
+      els.loginError.classList.remove('hidden');
+    } finally {
+      els.btnLoginSubmit.disabled = false;
+      els.btnLoginSubmit.textContent = 'Masuk Admin';
+    }
+  }
+
+  // =========================================================================
+  // MENUS CRUD
+  // =========================================================================
   function updateSummaryStats() {
     const total = state.menus.length;
     const available = state.menus.filter((item) => item.isAvailable).length;
     const categories = new Set(state.menus.map((item) => item.category)).size;
-
     els.statTotal.textContent = String(total);
     els.statAvailable.textContent = String(available);
     els.statCategories.textContent = String(categories);
@@ -226,7 +508,6 @@
     els.listError.classList.toggle('hidden', mode !== 'error');
     els.listEmpty.classList.toggle('hidden', mode !== 'empty');
     els.menuList.classList.toggle('hidden', mode !== 'list');
-
     if (mode === 'error') {
       els.listErrorText.textContent = errorText;
     }
@@ -249,7 +530,6 @@
         const statusBadge = menu.isAvailable
           ? '<span class="admin-badge admin-badge-available">Tersedia</span>'
           : '<span class="admin-badge admin-badge-unavailable">Habis</span>';
-
         const thumbHtml = menu.imageUrl
           ? `<img src="${escapeHtml(menu.imageUrl)}" alt="${escapeHtml(menu.name)}" class="w-16 h-16 rounded-xl object-cover border-2 border-sumi/20 shrink-0">`
           : '';
@@ -274,12 +554,8 @@
                 </div>
               </div>
               <div class="flex sm:flex-col gap-2 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-sumi/10">
-                <button type="button" class="admin-btn admin-btn-navy text-xs flex-1 sm:flex-none" data-action="edit" data-id="${menu.id}">
-                  Edit
-                </button>
-                <button type="button" class="admin-btn admin-btn-danger text-xs flex-1 sm:flex-none" data-action="delete" data-id="${menu.id}">
-                  Hapus
-                </button>
+                <button type="button" class="admin-btn admin-btn-navy text-xs flex-1 sm:flex-none" data-action="edit" data-id="${menu.id}">Edit</button>
+                <button type="button" class="admin-btn admin-btn-danger text-xs flex-1 sm:flex-none" data-action="delete" data-id="${menu.id}">Hapus</button>
               </div>
             </div>
           </article>
@@ -293,7 +569,7 @@
     if (menu) {
       state.editingId = menu.id;
       els.formTitle.textContent = `Edit Menu #${menu.id}`;
-      els.formSubtitle.textContent = 'Perbarui data yang diperlukan lalu simpan perubahan ke backend NestJS.';
+      els.formSubtitle.textContent = 'Perbarui data lalu simpan ke PostgreSQL via PATCH /menus/:id.';
       els.inputName.value = menu.name;
       els.inputDescription.value = menu.description;
       els.inputPrice.value = String(menu.price);
@@ -306,33 +582,27 @@
     } else {
       state.editingId = null;
       els.formTitle.textContent = 'Tambah Menu Baru';
-      els.formSubtitle.textContent = 'Data baru dikirim langsung ke POST http://localhost:3000/menus.';
+      els.formSubtitle.textContent = 'Data baru dikirim ke POST /menus dengan JWT Bearer token.';
       els.form.reset();
       els.inputAvailable.checked = true;
       els.btnSubmit.textContent = 'Tambah Menu (POST)';
       els.btnCancelEdit.classList.add('hidden');
     }
-    if (state.menus.length > 0) {
-      renderMenus();
-    }
+    if (state.menus.length > 0) renderMenus();
   }
 
   function setSubmitting(submitting) {
     state.isSubmitting = submitting;
     els.btnSubmit.disabled = submitting;
     els.btnCancelEdit.disabled = submitting;
-    if (submitting) {
-      els.btnSubmit.textContent = state.editingId ? 'Menyimpan...' : 'Mengirim...';
-    } else {
-      els.btnSubmit.textContent = state.editingId
+    els.btnSubmit.textContent = submitting
+      ? state.editingId
+        ? 'Menyimpan...'
+        : 'Mengirim...'
+      : state.editingId
         ? 'Simpan Perubahan (PATCH)'
         : 'Tambah Menu (POST)';
-    }
   }
-
-  // =========================================================================
-  // API OPERATIONS (FETCH API)
-  // =========================================================================
 
   async function fetchMenus() {
     state.isLoading = true;
@@ -340,27 +610,22 @@
     els.btnRefresh.disabled = true;
 
     try {
-      const response = await fetch(API_BASE_URL, {
-        method: 'GET',
-        headers: { Accept: 'application/json' },
-      });
-
+      const response = await fetch(MENUS_URL, { headers: { Accept: 'application/json' } });
       if (!response.ok) {
         const err = await parseApiError(response);
         setApiStatus(false, `HTTP ${err.status}`);
         setListView('error', `${err.title}: ${err.messages.join(' ')}`);
         return;
       }
-
       const data = await response.json();
       state.menus = Array.isArray(data) ? data : [];
-      setApiStatus(true, 'API Terhubung (Port 3000)');
+      setApiStatus(true, 'API & DB Terhubung');
       renderMenus();
     } catch {
       setApiStatus(false, 'Backend Tidak Aktif');
       setListView(
         'error',
-        'Tidak dapat terhubung ke http://localhost:3000/menus. Pastikan server NestJS (backend/) sedang berjalan dan CORS sudah aktif.',
+        `Tidak dapat terhubung ke ${MENUS_URL}. Pastikan server NestJS (backend/) sedang berjalan.`,
       );
     } finally {
       state.isLoading = false;
@@ -385,21 +650,22 @@
     };
 
     const isEdit = state.editingId !== null;
-    const url = isEdit ? `${API_BASE_URL}/${state.editingId}` : API_BASE_URL;
+    const url = isEdit ? `${MENUS_URL}/${state.editingId}` : MENUS_URL;
     const method = isEdit ? 'PATCH' : 'POST';
 
     try {
       const response = await fetch(url, {
         method,
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-        },
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify(payload),
       });
 
       if (!response.ok) {
         const err = await parseApiError(response);
+        if (err.status === 401) {
+          handleUnauthorized('Sesi berakhir. Silakan login kembali.');
+          return;
+        }
         showFormErrors(err.title, err.messages);
         showToast(`${err.title}: ${err.messages[0]}`, 'error');
         if (err.status === 404 && isEdit) {
@@ -416,13 +682,11 @@
           : `Menu "${savedMenu.name}" (#${savedMenu.id}) berhasil ditambahkan.`,
         'success',
       );
-
       setFormMode(null);
+      clearAiFeedback();
       await fetchMenus();
     } catch {
-      showFormErrors('Koneksi Gagal', [
-        'Gagal mengirim data ke http://localhost:3000/menus. Periksa apakah server NestJS aktif.',
-      ]);
+      showFormErrors('Koneksi Gagal', [`Gagal mengirim data ke ${MENUS_URL}.`]);
       showToast('Gagal terhubung ke backend NestJS.', 'error');
     } finally {
       setSubmitting(false);
@@ -435,7 +699,6 @@
       showToast(`Menu dengan ID ${menuId} tidak ditemukan.`, 'error');
       return;
     }
-
     state.deletingId = menuId;
     els.deleteTargetName.textContent = `${target.name} (#${target.id})`;
     if (typeof els.deleteDialog.showModal === 'function') {
@@ -450,13 +713,17 @@
     els.btnConfirmDelete.textContent = 'Menghapus...';
 
     try {
-      const response = await fetch(`${API_BASE_URL}/${menuId}`, {
+      const response = await fetch(`${MENUS_URL}/${menuId}`, {
         method: 'DELETE',
-        headers: { Accept: 'application/json' },
+        headers: authHeaders(),
       });
 
       if (!response.ok) {
         const err = await parseApiError(response);
+        if (err.status === 401) {
+          handleUnauthorized('Sesi berakhir. Silakan login kembali.');
+          return;
+        }
         showToast(`${err.title}: ${err.messages[0]}`, 'error');
         await fetchMenus();
         return;
@@ -464,10 +731,7 @@
 
       const result = await response.json();
       showToast(result.message || `Menu #${menuId} berhasil dihapus.`, 'success');
-
-      if (state.editingId === menuId) {
-        setFormMode(null);
-      }
+      if (state.editingId === menuId) setFormMode(null);
       await fetchMenus();
     } catch {
       showToast('Gagal menghapus menu. Periksa koneksi backend NestJS.', 'error');
@@ -475,46 +739,184 @@
       state.deletingId = null;
       els.btnConfirmDelete.disabled = false;
       els.btnConfirmDelete.textContent = 'Ya, Hapus Menu';
-      if (els.deleteDialog.open) {
-        els.deleteDialog.close();
+      if (els.deleteDialog.open) els.deleteDialog.close();
+    }
+  }
+
+  // =========================================================================
+  // ORDERS MANAGEMENT (ADMIN JWT)
+  // =========================================================================
+  function setOrdersView(mode, errorText = '') {
+    els.ordersLoading.classList.toggle('hidden', mode !== 'loading');
+    els.ordersError.classList.toggle('hidden', mode !== 'error');
+    els.ordersEmpty.classList.toggle('hidden', mode !== 'empty');
+    els.ordersList.classList.toggle('hidden', mode !== 'list');
+    if (mode === 'error') {
+      els.ordersError.textContent = errorText;
+    }
+  }
+
+  function renderOrders() {
+    els.ordersCount.textContent = `Total ${state.orders.length} pesanan tersimpan di PostgreSQL`;
+    if (state.orders.length === 0) {
+      setOrdersView('empty');
+      return;
+    }
+    setOrdersView('list');
+    els.ordersList.innerHTML = state.orders
+      .map((order) => {
+        const statusClass =
+          order.status === 'SELESAI'
+            ? 'admin-badge-available'
+            : order.status === 'DIBATALKAN'
+              ? 'admin-badge-unavailable'
+              : 'admin-badge-category';
+        const itemsHtml = (order.items || [])
+          .map(
+            (i) =>
+              `<li class="flex justify-between text-xs text-sumi/80"><span>${escapeHtml(i.name)} × ${i.qty}</span><strong>${formatRupiah(i.subtotal)}</strong></li>`,
+          )
+          .join('');
+        return `
+          <article class="admin-menu-card space-y-3">
+            <div class="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <div class="flex flex-wrap items-center gap-2 mb-1">
+                  <strong class="font-heading font-black text-base text-sumi">#${escapeHtml(order.orderCode)}</strong>
+                  <span class="admin-badge ${statusClass}">${escapeHtml(order.status)}</span>
+                  <span class="text-xs text-sumi/65">${formatDate(order.createdAt)}</span>
+                </div>
+                <p class="text-xs text-sumi/80">
+                  <strong>${escapeHtml(order.customerName)}</strong> (${escapeHtml(order.phone)}) | Metode: <strong>${escapeHtml(order.method)}</strong>${order.tableNo ? ` (Meja ${escapeHtml(order.tableNo)})` : ''} | Bayar: <strong>${escapeHtml(order.paymentMethod)}</strong>
+                </p>
+              </div>
+              <strong class="font-heading font-black text-lg text-aka-deep">${formatRupiah(order.totalAmount)}</strong>
+            </div>
+            <ul class="p-3 rounded-xl bg-washi/70 border border-sumi/15 space-y-1">${itemsHtml}</ul>
+            <div class="flex flex-wrap items-center gap-2">
+              <button type="button" class="admin-btn admin-btn-navy text-xs" data-order-status="SELESAI" data-order-id="${order.id}" ${order.status === 'SELESAI' ? 'disabled' : ''}>Tandai Selesai</button>
+              <button type="button" class="admin-btn admin-btn-secondary text-xs" data-order-status="DIPROSES" data-order-id="${order.id}" ${order.status === 'DIPROSES' ? 'disabled' : ''}>Diproses</button>
+              <button type="button" class="admin-btn admin-btn-danger text-xs" data-order-status="DIBATALKAN" data-order-id="${order.id}" ${order.status === 'DIBATALKAN' ? 'disabled' : ''}>Batalkan</button>
+            </div>
+          </article>
+        `;
+      })
+      .join('');
+  }
+
+  async function fetchOrders() {
+    setOrdersView('loading');
+    try {
+      const res = await fetch(ORDERS_URL, { headers: authHeaders() });
+      if (!res.ok) {
+        const err = await parseApiError(res);
+        if (err.status === 401) {
+          handleUnauthorized('Sesi berakhir. Silakan login kembali.');
+          return;
+        }
+        setOrdersView('error', `${err.title}: ${err.messages.join(' ')}`);
+        return;
       }
+      const data = await res.json();
+      state.orders = Array.isArray(data) ? data : [];
+      renderOrders();
+    } catch {
+      setOrdersView('error', `Gagal mengambil pesanan dari ${ORDERS_URL}.`);
+    }
+  }
+
+  async function updateOrderStatus(orderId, status) {
+    try {
+      const res = await fetch(`${ORDERS_URL}/${orderId}/status`, {
+        method: 'PATCH',
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ status }),
+      });
+      if (!res.ok) {
+        const err = await parseApiError(res);
+        if (err.status === 401) {
+          handleUnauthorized('Sesi berakhir. Silakan login kembali.');
+          return;
+        }
+        showToast(`${err.title}: ${err.messages[0]}`, 'error');
+        return;
+      }
+      showToast(`Status pesanan #${orderId} diubah menjadi ${status}.`, 'success');
+      await fetchOrders();
+    } catch {
+      showToast('Gagal memperbarui status pesanan.', 'error');
     }
   }
 
   // =========================================================================
   // EVENT LISTENERS
   // =========================================================================
+  els.loginForm.addEventListener('submit', handleLogin);
+  els.btnLogout.addEventListener('click', () => {
+    handleUnauthorized('');
+    showToast('Anda telah keluar dari panel admin.', 'info');
+  });
+
+  els.tabBtnMenus.addEventListener('click', () => switchTab('menus'));
+  els.tabBtnOrders.addEventListener('click', () => switchTab('orders'));
 
   els.form.addEventListener('submit', submitMenuForm);
-  els.btnCancelEdit.addEventListener('click', () => setFormMode(null));
+  els.btnCancelEdit.addEventListener('click', () => {
+    setFormMode(null);
+    clearAiFeedback();
+  });
+  if (els.btnGenerateAiDraft) {
+    els.btnGenerateAiDraft.addEventListener('click', generateAiDraft);
+  }
+  if (els.btnAiSamplePrompt && els.aiDraftInput) {
+    els.btnAiSamplePrompt.addEventListener('click', () => {
+      clearAiFeedback();
+      els.aiDraftInput.value =
+        'Ramen kuah wijen pedas dengan ayam cincang gurih, telur ajitama, dan chili oil buatan rumah harga sekitar 62rb';
+      els.aiDraftInput.focus();
+    });
+  }
   els.btnRefresh.addEventListener('click', fetchMenus);
   els.btnRetryLoad.addEventListener('click', fetchMenus);
+  els.btnRefreshOrders.addEventListener('click', fetchOrders);
 
   els.filterCategory.addEventListener('change', (e) => {
     state.selectedCategory = e.target.value;
     if (!state.isLoading) renderMenus();
   });
 
+  // Debounced search (200ms) for smooth frontend filtering
+  let searchTimer = null;
   els.searchInput.addEventListener('input', (e) => {
-    state.searchQuery = e.target.value;
-    if (!state.isLoading) renderMenus();
+    clearTimeout(searchTimer);
+    const value = e.target.value;
+    searchTimer = setTimeout(() => {
+      state.searchQuery = value;
+      if (!state.isLoading) renderMenus();
+    }, 200);
   });
 
   els.menuList.addEventListener('click', (e) => {
     const button = e.target.closest('button[data-action]');
     if (!button) return;
-
     const action = button.dataset.action;
     const id = Number(button.dataset.id);
     if (!Number.isInteger(id)) return;
-
     if (action === 'edit') {
       const menu = state.menus.find((item) => item.id === id);
-      if (menu) {
-        setFormMode(menu);
-      }
+      if (menu) setFormMode(menu);
     } else if (action === 'delete') {
       openDeleteDialog(id);
+    }
+  });
+
+  els.ordersList.addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-order-status]');
+    if (!btn) return;
+    const orderId = Number(btn.dataset.orderId);
+    const status = btn.dataset.orderStatus;
+    if (Number.isInteger(orderId) && status) {
+      updateOrderStatus(orderId, status);
     }
   });
 
@@ -524,9 +926,7 @@
   });
 
   els.btnConfirmDelete.addEventListener('click', () => {
-    if (state.deletingId !== null) {
-      executeDelete(state.deletingId);
-    }
+    if (state.deletingId !== null) executeDelete(state.deletingId);
   });
 
   document.addEventListener('keydown', (e) => {
@@ -535,6 +935,5 @@
     }
   });
 
-  // Initial Load
-  fetchMenus();
+  restoreSession();
 })();

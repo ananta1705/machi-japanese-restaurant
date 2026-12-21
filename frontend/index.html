@@ -760,6 +760,71 @@
       </div>
     </section>
 
+    <!-- ================= 4B. MACHI AI SOMMELIER (LLM INTEGRATION) ================= -->
+    <section id="ai-sommelier" class="w-full py-14 sm:py-16 px-5 sm:px-8 lg:px-12 xl:px-20 bg-washi border-b-2 border-sumi" aria-labelledby="ai-sommelier-heading">
+      <div class="mx-auto w-full max-w-5xl">
+        <div class="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-6">
+          <div>
+            <span class="inline-block px-3 py-1 rounded-md bg-ai text-white font-heading font-extrabold text-[11px] uppercase tracking-wider mb-2" lang="ja">AI案内 • MACHI SOMMELIER</span>
+            <h2 id="ai-sommelier-heading" class="font-heading font-black text-2xl sm:text-3xl text-sumi uppercase">
+              Tanya Rekomendasi Menu ke AI Machi
+            </h2>
+          </div>
+          <p class="text-xs sm:text-sm text-sumi/75 max-w-md">
+            Ceritakan selera atau anggaranmu dalam Bahasa Indonesia. AI memilihkan menu asli dari katalog aktif kedai.
+          </p>
+        </div>
+
+        <div class="bg-[#FFFBF5] rounded-2xl border-2 border-sumi bento-shadow p-5 sm:p-7">
+          <form id="ai-recommend-form" class="grid grid-cols-1 md:grid-cols-12 gap-4 items-end" novalidate>
+            <div class="md:col-span-6">
+              <label for="ai-prompt-input" class="block text-xs font-heading font-extrabold uppercase tracking-wider text-sumi mb-1.5">
+                Mau makan apa hari ini?
+              </label>
+              <input type="text" id="ai-prompt-input" class="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-white border-2 border-sumi/25 text-sm text-sumi focus:border-sumi" placeholder="Contoh: Ramen gurih tidak terlalu pedas atau minuman matcha segar" maxlength="300" required>
+            </div>
+            <div class="md:col-span-3">
+              <label for="ai-budget-input" class="block text-xs font-heading font-extrabold uppercase tracking-wider text-sumi mb-1.5">
+                Batas Harga (Opsional)
+              </label>
+              <input type="number" id="ai-budget-input" class="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-white border-2 border-sumi/25 text-sm text-sumi focus:border-sumi" placeholder="60000" min="10000" step="1000">
+            </div>
+            <div class="md:col-span-3">
+              <button type="submit" id="btn-ai-submit" class="w-full min-h-[44px] px-5 py-2.5 rounded-xl bg-aka-deep hover:bg-sumi text-white font-heading font-extrabold text-xs uppercase tracking-wider border-2 border-sumi bento-shadow-sm transition">
+                Minta Rekomendasi
+              </button>
+            </div>
+          </form>
+
+          <div class="flex flex-wrap gap-2 mt-4">
+            <button type="button" data-ai-preset="Ramen kuah gurih favorit di bawah 60 ribu" class="min-h-[38px] px-3 py-1.5 rounded-lg bg-white hover:bg-karashi text-sumi text-xs font-bold border border-sumi/30 transition">
+              Ramen gurih hemat
+            </button>
+            <button type="button" data-ai-preset="Minuman matcha segar khas Uji Kyoto" class="min-h-[38px] px-3 py-1.5 rounded-lg bg-white hover:bg-karashi text-sumi text-xs font-bold border border-sumi/30 transition">
+              Matcha segar
+            </button>
+            <button type="button" data-ai-preset="Menu pedas yang menggugah selera" class="min-h-[38px] px-3 py-1.5 rounded-lg bg-white hover:bg-karashi text-sumi text-xs font-bold border border-sumi/30 transition">
+              Menu pedas
+            </button>
+          </div>
+
+          <div id="ai-loading-state" class="hidden mt-6 py-6 text-center rounded-xl bg-washi border border-sumi/20" role="status" aria-live="polite">
+            <p class="text-sm font-heading font-bold text-sumi">Mencari kombinasi menu terbaik untukmu...</p>
+          </div>
+
+          <div id="ai-error-state" class="hidden mt-6 p-4 rounded-xl bg-[#FDE8E4] border-2 border-aka-deep text-[#7A1806] text-xs sm:text-sm font-medium" role="alert"></div>
+
+          <div id="ai-result-container" class="hidden mt-6 space-y-4" aria-live="polite">
+            <div class="p-4 rounded-xl bg-karashi/25 border-2 border-sumi flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <p id="ai-reply-text" class="text-sm text-sumi leading-relaxed font-medium"></p>
+              <span id="ai-provider-badge" class="self-start sm:self-center shrink-0 px-2.5 py-1 rounded-md bg-sumi text-washi text-[10px] font-heading font-extrabold uppercase tracking-wider"></span>
+            </div>
+            <div id="ai-recommendations-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <!-- ================= 5. KUIS REKOMENDASI RAMEN (PURE CSS :has() BENTO SELECTOR) ================= -->
     <section class="w-full py-14 sm:py-16 px-5 sm:px-8 lg:px-12 xl:px-20 bg-[#FFFBF5] border-b-2 border-sumi" aria-labelledby="quiz-heading">
       <div class="mx-auto w-full max-w-5xl">
@@ -1056,7 +1121,8 @@
     <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 15l7-7 7 7"/></svg>
   </a>
 
-  <!-- Scripts: jQuery & Machi Core Interaction -->
+  <!-- Scripts: API Config, jQuery & Machi Core Interaction -->
+  <script src="./js/config.js"></script>
   <script src="./js/jquery-3.7.1.min.js"></script>
   <script>window.jQuery || document.write('<script src="https://code.jquery.com/jquery-3.7.1.min.js"><\/script>')</script>
   <script src="./js/main.js"></script>
