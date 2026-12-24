@@ -3,7 +3,7 @@ import { Logger, ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import compression from 'compression';
-import helmet from 'helmet';
+import helmetModule from 'helmet';
 import { AppModule } from './app.module.js';
 import {
   getAllowedCorsOrigins,
@@ -16,8 +16,18 @@ async function bootstrap() {
   const logger = new Logger('Bootstrap');
   const app = await NestFactory.create(AppModule);
 
+  const createHelmet = (
+    typeof helmetModule === 'function'
+      ? helmetModule
+      : (
+          helmetModule as unknown as {
+            default: (opts?: Record<string, unknown>) => unknown;
+          }
+        ).default
+  ) as (opts?: Record<string, unknown>) => Parameters<typeof app.use>[0];
+
   app.use(
-    helmet({
+    createHelmet({
       crossOriginResourcePolicy: { policy: 'cross-origin' },
     }),
   );
