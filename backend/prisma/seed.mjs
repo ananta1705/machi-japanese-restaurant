@@ -39,6 +39,25 @@ const initialMenus = [
   },
 ];
 
+function resolveAdminSeedConfig() {
+  const isProd = process.env.NODE_ENV === 'production';
+  const envEmail = process.env.ADMIN_EMAIL?.trim().toLowerCase();
+  const envPassword = process.env.ADMIN_PASSWORD?.trim();
+  const envName = process.env.ADMIN_NAME?.trim();
+
+  if (isProd && (!envEmail || !envPassword)) {
+    throw new Error(
+      'ADMIN_EMAIL dan ADMIN_PASSWORD wajib diatur pada environment production sebelum menjalankan seed.',
+    );
+  }
+
+  return {
+    name: envName || 'Admin Machi',
+    email: envEmail || 'admin@machi.id',
+    password: envPassword || 'AdminMachi123!',
+  };
+}
+
 async function main() {
   for (const menu of initialMenus) {
     await prisma.menu.upsert({
@@ -48,13 +67,14 @@ async function main() {
     });
   }
 
-  const adminPasswordHash = await bcrypt.hash('AdminMachi123!', 10);
+  const adminConfig = resolveAdminSeedConfig();
+  const adminPasswordHash = await bcrypt.hash(adminConfig.password, 10);
   await prisma.user.upsert({
-    where: { email: 'admin@machi.id' },
+    where: { email: adminConfig.email },
     update: {},
     create: {
-      name: 'Admin Machi',
-      email: 'admin@machi.id',
+      name: adminConfig.name,
+      email: adminConfig.email,
       passwordHash: adminPasswordHash,
       role: 'ADMIN',
     },

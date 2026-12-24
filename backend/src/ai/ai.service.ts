@@ -4,6 +4,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { Menu } from '@prisma/client';
+import { getAppRefererUrl } from '../common/config/env.config.js';
 import { MENU_CATEGORIES } from '../menus/dto/create-menu.dto.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { GenerateMenuDraftDto } from './dto/generate-menu-draft.dto.js';
@@ -441,7 +442,7 @@ export class AiService {
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${apiKey}`,
-          'HTTP-Referer': 'http://localhost:5500',
+          'HTTP-Referer': getAppRefererUrl(),
           'X-Title': 'MACHI Japanese Restaurant Admin',
         },
         body: JSON.stringify({

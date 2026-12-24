@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import type { Request } from 'express';
+import { getJwtSecret } from '../../common/config/env.config.js';
 
 export interface JwtPayload {
   sub: number;
@@ -39,7 +40,7 @@ export class JwtAuthGuard implements CanActivate {
 
     try {
       const payload = await this.jwtService.verifyAsync<JwtPayload>(token, {
-        secret: process.env.JWT_SECRET || 'machi-dev-jwt-secret',
+        secret: getJwtSecret(),
       });
       request.user = payload;
       return true;

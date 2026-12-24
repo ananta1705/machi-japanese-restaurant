@@ -1,5 +1,9 @@
 import { Global, Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
+import {
+  getJwtExpiresIn,
+  getJwtSecret,
+} from '../common/config/env.config.js';
 import { AuthController } from './auth.controller.js';
 import { AuthService } from './auth.service.js';
 import { JwtAuthGuard } from './guards/jwt-auth.guard.js';
@@ -8,12 +12,14 @@ import { RolesGuard } from './guards/roles.guard.js';
 @Global()
 @Module({
   imports: [
-    JwtModule.register({
+    JwtModule.registerAsync({
       global: true,
-      secret: process.env.JWT_SECRET || 'machi-dev-jwt-secret',
-      signOptions: {
-        expiresIn: (process.env.JWT_EXPIRES_IN || '1d') as `${number}d`,
-      },
+      useFactory: () => ({
+        secret: getJwtSecret(),
+        signOptions: {
+          expiresIn: getJwtExpiresIn() as `${number}d`,
+        },
+      }),
     }),
   ],
   controllers: [AuthController],
