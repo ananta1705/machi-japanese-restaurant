@@ -9,6 +9,7 @@ Dokumentasi ini disesuaikan sepenuhnya dengan instruksi **TUGAS PERKULIAHAN PEKA
 - **Kelas:** `[ISI_KELAS]`
 - **Repository GitHub:** https://github.com/ananta1705/machi-japanese-restaurant
 - **Laporan Siap Ekspor PDF (Lengkap dengan 6 Screenshot Pengujian):** [`docs/LAPORAN_PEKAN_13_INTEGRASI_AI.md`](./docs/LAPORAN_PEKAN_13_INTEGRASI_AI.md)
+- **Panduan & Laporan Deployment Pekan 14 (Maks. 5 Halaman):** [`docs/LAPORAN_PEKAN_14_DEPLOYMENT.md`](./docs/LAPORAN_PEKAN_14_DEPLOYMENT.md)
 
 ---
 
