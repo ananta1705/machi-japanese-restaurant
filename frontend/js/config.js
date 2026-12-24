@@ -7,7 +7,7 @@
   const host = window.location.hostname;
   const isLocal = host === 'localhost' || host === '127.0.0.1';
   const rawProdUrl =
-    window.MACHI_PROD_API_URL || 'https://machi-backend.onrender.com';
+    window.MACHI_PROD_API_URL || 'https://machi-backend.vercel.app';
   const prodUrl = rawProdUrl.trim().replace(/\/+$/, '');
 
   window.MACHI_IS_LOCAL = isLocal;
