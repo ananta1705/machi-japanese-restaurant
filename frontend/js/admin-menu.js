@@ -103,6 +103,11 @@
     els.swaggerLink.href = `${API_ROOT}/api-docs`;
   }
 
+  const localSeedHint = document.getElementById('local-seed-hint');
+  if (localSeedHint && window.MACHI_IS_LOCAL === false) {
+    localSeedHint.classList.add('hidden');
+  }
+
   function authHeaders(extra = {}) {
     const headers = { Accept: 'application/json', ...extra };
     if (state.token) {

@@ -1179,10 +1179,11 @@ Halo Machi! Mohon konfirmasi pesanan saya.`;
       const originalText = $submitBtn.text();
       $submitBtn.prop('disabled', true).text('Menyimpan Pesanan...');
 
+      const apiBase =
+        window.MACHI_API_BASE ||
+        `http://${window.location.hostname === '127.0.0.1' ? '127.0.0.1' : 'localhost'}:3000`;
+
       try {
-        const apiBase =
-          window.MACHI_API_BASE ||
-          `http://${window.location.hostname === '127.0.0.1' ? '127.0.0.1' : 'localhost'}:3000`;
         const response = await fetch(`${apiBase}/orders`, {
           method: 'POST',
           headers: {
@@ -1241,7 +1242,7 @@ Halo Machi! Mohon konfirmasi pesanan saya.`;
         );
       } catch {
         MachiToast.show(
-          'Gagal terhubung ke backend (http://localhost:3000/orders). Pastikan server NestJS sedang berjalan.',
+          `Gagal terhubung ke backend (${apiBase}/orders). Pastikan server backend sedang aktif.`,
           'error',
           4500,
         );
@@ -1400,7 +1401,7 @@ Halo Machi! Mohon konfirmasi pesanan saya.`;
       })
       .catch(() => {
         $('#live-db-menus-grid').html(
-          '<p class="text-xs text-aka-deep col-span-full">Server backend NestJS (port 3000) belum aktif. Nyalakan backend untuk melihat menu terbaru dari PostgreSQL.</p>',
+          `<p class="text-xs text-aka-deep col-span-full">Server backend (${apiBase}) belum terjangkau. Pastikan layanan backend aktif untuk memuat menu dari PostgreSQL.</p>`,
         );
       });
   }
